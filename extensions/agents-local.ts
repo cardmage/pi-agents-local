@@ -1,9 +1,9 @@
 /**
  * pi-agents-local
  *
- * Loads `AGENTS.local.md` next to every context file Pi loaded (`AGENTS.md`,
- * `AGENTS.override.md`, `CLAUDE.md`), so team/project instructions stay in `AGENTS.md`
- * and personal additions live in `AGENTS.local.md`.
+ * Loads the local files (`AGENTS.local.md`, `CLAUDE.local.md`) next to every context file
+ * Pi loaded (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), so team/project instructions
+ * stay in `AGENTS.md` and personal additions live in a local file.
  *
  * A local file is added right after the context file in the same directory, and only when
  * Pi loaded that context file. So it is left out whenever that file is: with
@@ -15,26 +15,30 @@
 
 import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type ContextFile, LOCAL_FILE_NAME, type LocalFileLoader, patchFrozenPrompt, readLocalFile, withLocalFiles } from "../src/local-files.ts";
+import { type ContextFile, LOCAL_FILE_NAMES, type LocalFileLoader, patchFrozenPrompt, readLocalFile, withLocalFiles } from "../src/local-files.ts";
 
 export default function agentsLocal(pi: ExtensionAPI) {
-	// Per directory: the local file, or undefined when it has none. Kept for the session so
-	// the prompt does not change (and miss the provider's cache) when a file is edited mid-session.
+	// Per directory: the local files read from it. Kept for the session so the prompt does
+	// not change (and miss the provider's cache) when a file is edited mid-session.
 	// Pi creates a new extension instance for every reload and session replacement, so it starts empty.
-	const cache = new Map<string, ContextFile | undefined>();
+	const cache = new Map<string, ContextFile[]>();
 	const warnings: string[] = [];
 
 	const load: LocalFileLoader = (dir) => {
-		if (!cache.has(dir)) {
-			let file: ContextFile | undefined;
-			try {
-				file = readLocalFile(dir);
-			} catch (error) {
-				warnings.push(`Could not read ${LOCAL_FILE_NAME} in ${dir}: ${error instanceof Error ? error.message : error}`);
+		let files = cache.get(dir);
+		if (!files) {
+			files = [];
+			for (const name of LOCAL_FILE_NAMES) {
+				try {
+					const file = readLocalFile(dir, name);
+					if (file) files.push(file);
+				} catch (error) {
+					warnings.push(`Could not read ${name} in ${dir}: ${error instanceof Error ? error.message : error}`);
+				}
 			}
-			cache.set(dir, file);
+			cache.set(dir, files);
 		}
-		return cache.get(dir);
+		return files;
 	};
 
 	const reportWarnings = (ctx: ExtensionContext) => {
@@ -59,16 +63,16 @@ export default function agentsLocal(pi: ExtensionAPI) {
 	});
 
 	pi.registerCommand("agents-local", {
-		description: `Show the ${LOCAL_FILE_NAME} files added to the context`,
+		description: `Show the ${LOCAL_FILE_NAMES.join(" and ")} files added to the context`,
 		handler: async (_args, ctx) => {
 			const { added } = withLocalFiles(ctx.getSystemPromptOptions().contextFiles ?? [], load);
 			reportWarnings(ctx);
 			if (added.length === 0) {
-				ctx.ui.notify(`No ${LOCAL_FILE_NAME} next to a loaded context file.`, "info");
+				ctx.ui.notify(`No ${LOCAL_FILE_NAMES.join(" or ")} added to the context.`, "info");
 				return;
 			}
 			const lines = added.map(({ sibling, local }) => `  ${local.path}  (with ${basename(sibling.path)})`);
-			ctx.ui.notify(`${LOCAL_FILE_NAME} in context:\n${lines.join("\n")}`, "info");
+			ctx.ui.notify(`Local files in context:\n${lines.join("\n")}`, "info");
 		},
 	});
 }

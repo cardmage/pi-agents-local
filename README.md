@@ -6,10 +6,10 @@
 
 ![AI generated, not reviewed by a human](https://img.shields.io/badge/AI%20generated-not%20reviewed%20by%20a%20human-orange)
 
-A [Pi](https://github.com/earendil-works/pi) extension. When Pi adds `AGENTS.md` to the context, it also adds the `AGENTS.local.md` in the same folder.
+A [Pi](https://github.com/earendil-works/pi) extension. When Pi adds `AGENTS.md` to the context, it also adds the `AGENTS.local.md` and `CLAUDE.local.md` in the same folder.
 
 - `AGENTS.md`: team/project instructions
-- `AGENTS.local.md`: your own additional instructions
+- `AGENTS.local.md`, `CLAUDE.local.md`: your own additional instructions
 
 ## Install
 
@@ -27,19 +27,19 @@ Checked with Pi 1.5.2.
 
 ## Behavior
 
-- For every context file Pi loaded (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), the `AGENTS.local.md` in the same folder is added right after it. This applies to the agent directory (`~/.pi/agent`), the working directory, and its parent directories.
-- If Pi did not load a context file from a folder, the `AGENTS.local.md` there is not added either. So it is left out in a folder that has `AGENTS.local.md` but no `AGENTS.md`, when Pi runs with `--no-context-files`, and when another extension removes the context files.
-- An `AGENTS.local.md` that is reached through more than one path (a symlink and its target) is added once.
-- Like `AGENTS.md`, it is read once per session. Run `/reload` or start a new session to pick up edits.
+- For every context file Pi loaded (`AGENTS.md`, `AGENTS.override.md`, `CLAUDE.md`), the local files in the same folder are added right after it: `AGENTS.local.md`, then `CLAUDE.local.md`. This applies to the agent directory (`~/.pi/agent`), the working directory, and its parent directories.
+- If Pi did not load a context file from a folder, the local files there are not added either. So they are left out in a folder that has `AGENTS.local.md` but no `AGENTS.md`, when Pi runs with `--no-context-files`, and when another extension removes the context files.
+- A local file is added once. It is skipped when the context already has the same file under another path (a symlink and its target) or a file with the same content (a hard link or a copy). So a `CLAUDE.local.md` that is a link to `AGENTS.local.md` adds nothing.
+- Like `AGENTS.md`, they are read once per session. Run `/reload` or start a new session to pick up edits.
 - `/agents-local` shows the files that were added.
 
 ## Known issues
 
-### Foreground pi-subagents children do not get `AGENTS.local.md`
+### Foreground pi-subagents children do not get the local files
 
-[pi-subagents](https://github.com/nicobailon/pi-subagents) runs a child in the background by default, and there this extension works: `AGENTS.local.md` is added when the child inherits the project context and left out when it does not.
+[pi-subagents](https://github.com/nicobailon/pi-subagents) runs a child in the background by default, and there this extension works: the local files are added when the child inherits the project context and left out when it does not.
 
-A foreground child (`async: false`) runs inside the parent Pi process, and pi-subagents does not load your installed extensions into it. So it gets `AGENTS.md` (Pi loads that itself) but not `AGENTS.local.md`.
+A foreground child (`async: false`) runs inside the parent Pi process, and pi-subagents does not load your installed extensions into it. So it gets `AGENTS.md` (Pi loads that itself) but not the local files.
 
 To load this extension in foreground children too, add its installed path to `~/.pi/agent/settings.json`:
 
@@ -55,7 +55,7 @@ Checked with pi-subagents 0.89.1. According to the pi-subagents documentation, a
 
 ### Not listed in Pi's startup header
 
-Pi's startup header lists only the context files Pi loaded itself. Use `/agents-local` to see the `AGENTS.local.md` files.
+Pi's startup header lists only the context files Pi loaded itself. Use `/agents-local` to see the local files.
 
 ## Tests
 

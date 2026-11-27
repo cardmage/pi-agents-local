@@ -1,7 +1,7 @@
 {
   "name": "@cardmage/pi-agents-local",
-  "version": "0.1.1",
-  "description": "Pi extension that loads AGENTS.local.md (personal instructions) next to every AGENTS.md Pi loads",
+  "version": "0.2.0",
+  "description": "Pi extension that loads AGENTS.local.md and CLAUDE.local.md (personal instructions) next to every AGENTS.md Pi loads",
   "type": "module",
   "keywords": [
     "pi-package",

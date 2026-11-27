@@ -9,7 +9,7 @@
 
 import assert from "node:assert/strict";
 import { type ChildProcessWithoutNullStreams, execSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -123,10 +123,12 @@ describe("pi CLI with pi-agents-local", { skip: piCli ? false : "pi CLI not foun
 		writeFileSync(join(agentDir, "AGENTS.local.md"), "GLOBAL-MINE\n");
 		writeFileSync(join(project, "AGENTS.md"), "ROOT-TEAM\n");
 		writeFileSync(join(project, "AGENTS.local.md"), "ROOT-MINE\n");
+		writeFileSync(join(project, "CLAUDE.local.md"), "ROOT-CLAUDE-MINE\n");
 		writeFileSync(join(project, "sub", "AGENTS.md"), "SUB-TEAM\n");
 		writeFileSync(join(project, "sub", "AGENTS.local.md"), "SUB-MINE\n");
-		// No AGENTS.md next to this one.
+		// No AGENTS.md next to these.
 		writeFileSync(join(project, "sub", "deep", "AGENTS.local.md"), "DEEP-MINE\n");
+		writeFileSync(join(project, "sub", "deep", "CLAUDE.local.md"), "DEEP-CLAUDE-MINE\n");
 	});
 
 	afterEach(() => {
@@ -176,18 +178,50 @@ describe("pi CLI with pi-agents-local", { skip: piCli ? false : "pi CLI not foun
 
 	const sub = () => join(project, "sub");
 	const deep = () => join(project, "sub", "deep");
-	const ALL = ["GLOBAL-TEAM", "GLOBAL-MINE", "ROOT-TEAM", "ROOT-MINE", "SUB-TEAM", "SUB-MINE"];
+	const ALL = ["GLOBAL-TEAM", "GLOBAL-MINE", "ROOT-TEAM", "ROOT-MINE", "ROOT-CLAUDE-MINE", "SUB-TEAM", "SUB-MINE"];
 
-	it("adds each AGENTS.local.md right after the AGENTS.md of its directory", async () => {
+	it("adds each AGENTS.local.md and CLAUDE.local.md right after the AGENTS.md of its directory", async () => {
 		const prompt = systemPrompt(await printRun(withExtension, sub()));
 		assertInOrder(prompt, ALL);
 		assert.ok(prompt.includes(`<project_instructions path="${join(project, "AGENTS.local.md")}">`));
+		assert.ok(prompt.includes(`<project_instructions path="${join(project, "CLAUDE.local.md")}">`));
 	});
 
-	it("does not load an AGENTS.local.md that has no AGENTS.md next to it", async () => {
+	it("does not load a local file that has no AGENTS.md next to it", async () => {
 		const prompt = systemPrompt(await printRun(withExtension, deep()));
 		assertInOrder(prompt, ALL);
-		assert.equal(count(prompt, "DEEP-MINE"), 0);
+		assert.equal(count(prompt, "DEEP-"), 0);
+	});
+
+	it("adds a CLAUDE.local.md that has no AGENTS.local.md next to it", async () => {
+		rmSync(join(sub(), "AGENTS.local.md"));
+		writeFileSync(join(sub(), "CLAUDE.local.md"), "SUB-CLAUDE-MINE\n");
+		const prompt = systemPrompt(await printRun(withExtension, sub()));
+		assertInOrder(prompt, [...ALL.slice(0, -1), "SUB-CLAUDE-MINE"]);
+		assert.equal(count(prompt, "SUB-MINE"), 0);
+	});
+
+	it("adds a CLAUDE.local.md that is a hard link to or a copy of AGENTS.local.md only as AGENTS.local.md", async () => {
+		rmSync(join(project, "CLAUDE.local.md"));
+		linkSync(join(project, "AGENTS.local.md"), join(project, "CLAUDE.local.md"));
+		writeFileSync(join(sub(), "CLAUDE.local.md"), "SUB-MINE\n");
+		const prompt = systemPrompt(await printRun(withExtension, sub()));
+		assertInOrder(prompt, ["GLOBAL-TEAM", "GLOBAL-MINE", "ROOT-TEAM", "ROOT-MINE", "SUB-TEAM", "SUB-MINE"]);
+		assert.equal(count(prompt, "CLAUDE.local.md"), 0);
+	});
+
+	it("adds a CLAUDE.local.md that is a symlink to AGENTS.local.md only as AGENTS.local.md", async (t) => {
+		rmSync(join(project, "CLAUDE.local.md"));
+		try {
+			symlinkSync(join(project, "AGENTS.local.md"), join(project, "CLAUDE.local.md"), "file");
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+			t.skip("creating a file symlink is not permitted here");
+			return;
+		}
+		const prompt = systemPrompt(await printRun(withExtension, sub()));
+		assertInOrder(prompt, ["GLOBAL-TEAM", "GLOBAL-MINE", "ROOT-TEAM", "ROOT-MINE", "SUB-TEAM", "SUB-MINE"]);
+		assert.equal(count(prompt, "CLAUDE.local.md"), 0);
 	});
 
 	it("loads nothing when there is no AGENTS.md at all", async () => {
@@ -202,7 +236,7 @@ describe("pi CLI with pi-agents-local", { skip: piCli ? false : "pi CLI not foun
 		writeFileSync(join(sub(), "CLAUDE.md"), "SUB-CLAUDE\n");
 		writeFileSync(join(project, "AGENTS.override.md"), "ROOT-OVERRIDE\n");
 		const prompt = systemPrompt(await printRun(withExtension, sub()));
-		assertInOrder(prompt, ["GLOBAL-TEAM", "GLOBAL-MINE", "ROOT-OVERRIDE", "ROOT-MINE", "SUB-CLAUDE", "SUB-MINE"]);
+		assertInOrder(prompt, ["GLOBAL-TEAM", "GLOBAL-MINE", "ROOT-OVERRIDE", "ROOT-MINE", "ROOT-CLAUDE-MINE", "SUB-CLAUDE", "SUB-MINE"]);
 		assert.equal(count(prompt, "ROOT-TEAM"), 0);
 	});
 
@@ -262,7 +296,7 @@ describe("pi CLI with pi-agents-local", { skip: piCli ? false : "pi CLI not foun
 		const second = await printRun([...session, "--continue"], project, "second prompt");
 		assert.match(userPrompts(second), /first prompt/, "the second run continues the first session");
 		assert.match(userPrompts(second), /second prompt/);
-		assertInOrder(systemPrompt(second), ["GLOBAL-TEAM", "GLOBAL-MINE", "ROOT-TEAM", "ROOT-MINE"]);
+		assertInOrder(systemPrompt(second), ["GLOBAL-TEAM", "GLOBAL-MINE", "ROOT-TEAM", "ROOT-MINE", "ROOT-CLAUDE-MINE"]);
 	});
 
 	it("reads a local file once per session and again after a reload or a new session", async () => {
